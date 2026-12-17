@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lab Inventory Count</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#1d2530;--mute:#667085;--line:#d9dee5;--acc:#1f6f8b;--acc2:#e8f3f7;--ok:#1d7a46;--warn:#b54708;--bad:#b42318}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
+header{background:var(--acc);color:#fff;padding:14px 16px 10px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:18px;font-weight:600}
+header .sub{font-size:12px;opacity:.85;margin-top:2px}
+nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:4}
+nav button{flex:1;border:0;background:none;padding:12px 4px;font-size:14px;color:var(--mute);border-bottom:3px solid transparent}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:600}
+main{padding:14px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.big{display:block;width:100%;padding:18px;font-size:18px;font-weight:600;border:0;border-radius:10px;background:var(--acc);color:#fff}
+.btn{padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:15px;color:var(--ink)}
+.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.btn.bad{color:var(--bad)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute);font-size:13px}
+#preview{width:100%;max-height:260px;object-fit:contain;border-radius:8px;background:#000;display:none;margin-top:10px}
+.status{font-size:14px;margin-top:10px;color:var(--mute)}
+.cand{border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;display:flex;gap:10px;align-items:flex-start}
+.cand.sel{border-color:var(--acc);background:var(--acc2)}
+.cand input{margin-top:4px;transform:scale(1.3)}
+.cat{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600}
+.tag{display:inline-block;font-size:11px;padding:2px 6px;border-radius:10px;background:#eef1f4;color:var(--mute);margin-left:4px}
+.tag.ord{background:#fef0c7;color:var(--warn)}
+.tag.ok{background:#dcfae6;color:var(--ok)}
+input[type=number],input[type=search],input[type=text]{width:100%;padding:12px;font-size:18px;border:1px solid var(--line);border-radius:8px}
+input[type=number]{font-size:28px;text-align:center}
+.qtyrow{display:flex;gap:8px;align-items:center;margin-top:10px}
+.qtyrow button{width:56px;height:56px;font-size:26px;border-radius:8px;border:1px solid var(--line);background:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--mute);font-weight:600}
+td.q{font-size:18px;font-weight:600;text-align:center;width:52px}
+details summary{cursor:pointer;color:var(--acc);font-size:14px}
+pre{white-space:pre-wrap;font-size:12px;background:#f7f7f7;padding:8px;border-radius:6px;max-height:160px;overflow:auto}
+.hide{display:none}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2530;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
+.toast.on{opacity:.95}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lab Inventory Count</h1>
+  <div class="sub" id="hdrSub">Photo → read label → record count</div>
+</header>
+<nav>
+  <button class="on" data-tab="scan">Scan</button>
+  <button data-tab="list">Counted <span id="nCount">(0)</span></button>
+  <button data-tab="weekly">Weekly</button>
+  <button data-tab="more">More</button>
+</nav>
+<main>
+
+<!-- ============ SCAN ============ -->
+<section id="tab-scan">
+  <div class="card">
+    <label class="big" for="cam" style="text-align:center">📷 Take photo of label</label>
+    <input id="cam" type="file" accept="image/*" capture="environment" class="hide">
+    <img id="preview" alt="label photo">
+    <div class="status" id="status">Get close to the label with the catalog number (e.g. R01322) or barcode. Fill the frame, avoid glare.</div>
+  </div>
+
+  <div class="card hide" id="resultCard">
+    <div style="font-weight:600;margin-bottom:4px">Which item is this?</div>
+    <div class="mute">Best match is pre-selected. Tap another if it's wrong.</div>
+    <div id="cands"></div>
+    <details style="margin-top:10px"><summary>Not listed? Search by name or catalog #</summary>
+      <input type="search" id="search2" placeholder="e.g. MacConkey or R01552" style="margin-top:8px">
+      <div id="search2res"></div>
+    </details>
+    <details style="margin-top:8px"><summary>Show text read from photo</summary><pre id="ocrText"></pre></details>
+  </div>
+
+  <div class="card hide" id="qtyCard">
+    <div id="selItem" style="font-weight:600"></div>
+    <div class="mute" id="selInfo"></div>
+    <div class="qtyrow">
+      <button id="minus">−</button>
+      <input type="number" id="qty" inputmode="numeric" min="0" step="1" placeholder="Count">
+      <button id="plus">+</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn pri" id="saveBtn" style="flex:1;padding:14px;font-size:17px">Save count</button>
+      <button class="btn" id="cancelBtn">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">No photo? Type it</div>
+    <input type="search" id="search1" placeholder="Name or catalog #">
+    <div id="search1res"></div>
+  </div>
+</section>
+
+<!-- ============ LIST ============ -->
+<section id="tab-list" class="hide">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div style="font-weight:600">Counts saved on this phone</div>
+      <div class="mute" id="listSub"></div>
+    </div>
+    <table id="tbl"><thead><tr><th>Item</th><th style="text-align:center">Count</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="mute" id="emptyMsg" style="margin-top:8px">Nothing counted yet.</div>
+  </div>
+  <div class="card">
+    <button class="big" id="exportBtn">Send counts to Excel (CSV)</button>
+    <div class="mute" style="margin-top:8px">Email or save the file, then in the workbook run the macro <b>ImportPhoneCounts</b>. It fills in <b>Current Qty</b>.</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn bad" id="clearBtn">Clear list (after importing)</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ WEEKLY ============ -->
+<section id="tab-weekly" class="hide">
+  <div class="card">
+    <div style="font-weight:600">Weekly items</div>
+    <div class="mute" id="weeklySub" style="margin-bottom:6px"></div>
+    <table id="wtbl"><tbody></tbody></table>
+  </div>
+</section>
+
+<!-- ============ MORE ============ -->
+<section id="tab-more" class="hide">
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">Item list</div>
+    <div class="mute" id="itemSrc"></div>
+    <div class="mute" style="margin:8px 0">Added new items to the workbook? Run the macro <b>ExportItemListForPhone</b>, send the CSV to your phone, and load it here.</div>
+    <label class="btn" for="itemFile">Load updated item list (CSV)</label>
+    <input type="file" id="itemFile" accept=".csv,text/csv" class="hide">
+    <button class="btn" id="resetItems" style="margin-left:6px">Use built-in list</button>
+  </div>
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">Learned barcodes</div>
+    <div class="mute">When a barcode is scanned and you confirm the item, the phone remembers it. Next time that barcode matches right away.</div>
+    <div class="mute" id="bcCount" style="margin-top:6px"></div>
+    <button class="btn bad" id="clearBc" style="margin-top:8px">Forget learned barcodes</button>
+  </div>
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">Your name (goes in the CSV)</div>
+    <input type="text" id="who" placeholder="e.g. your name">
+  </div>
+  <div class="card mute">
+    Photos are read on this phone. Nothing is sent to any outside service. The first photo downloads the free reading engine (about 10 MB), so use Wi-Fi the first time.
+  </div>
+</section>
+
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// ---------- built-in item list (from WEEKLY ORDER V1.13, Inventory_Master) ----------
+const BUILTIN_ITEMS = [{"c": "R01322", "n": "Thermo Scientific™ Columbia CNA Agar with Sheep Blood Medium (100/CS)", "p": 3, "r": 2, "w": 1}, {"c": "R01480", "n": "Remel™ HE Agar (Hektoen Enteric Agar) (10/PK)", "p": 0, "r": 0, "w": 0}, {"c": "R01552", "n": "MacConkey Agar Medium (100/CS)", "p": 6, "r": 4, "w": 1}, {"c": "R01202", "n": "Blood Agar (TSA with Sheep Blood) Medium (100/PK)", "p": 4, "r": 2, "w": 1}, {"c": "R01920", "n": "Remel™ Tryptic Soy Agar (10/PK)", "p": 0, "r": 0, "w": 0}, {"c": "R01580", "n": "Remel™ Mannitol Salt Agar (MSA) (10/PK)", "p": 0, "r": 0, "w": 0}, {"c": "R01760", "n": "Sabouraud Dextrose Agar (Emmons) (10/PK)", "p": 0, "r": 0, "w": 0}, {"c": "R01060", "n": "Anaerobic Reducible Blood Agar (10/PK)", "p": 22, "r": 12, "w": 0}, {"c": "R01550", "n": "MacConkey Agar Medium", "p": 0, "r": 0, "w": 0}, {"c": "R111101", "n": "Remel™ Contact I Tryptic Soy Agar w/Lecithin, Polysorbate 80 (20/PK)", "p": 5, "r": 3, "w": 1}, {"c": "R065000", "n": "Tryptic Soy Broth (100/CS)", "p": 6, "r": 4, "w": 1}, {"c": "R07176", "n": "Thermo Scientific™ Thioglycollate Medium w/Dextrose", "p": 2, "r": 1, "w": 1}, {"c": "R065210", "n": "Thermo Scientific™ Urea Agar (100/CS)", "p": 2, "r": 1, "w": 1}, {"c": "R060494", "n": "Thermo Scientific™ Simmons Citrate Agar (100/CS)", "p": 2, "r": 1, "w": 1}, {"c": "R064540", "n": "Thermo Scientific™ SIM Medium (100/CS)", "p": 2, "r": 1, "w": 1}, {"c": "R061300", "n": "Thermo Scientific™ Remel™ Lysine Iron Agar (LIA) (100/CS)", "p": 1, "r": 0, "w": 1}, {"c": "R064850", "n": "Thermo Scientific™ Remel™ Triple Sugar Iron Agar (100/CS)", "p": 2, "r": 1, "w": 1}, {"c": "R060990", "n": "Thermo Scientific™ Remel™ GN Broth (Hajna)", "p": 1, "r": 0, "w": 1}, {"c": "23-246-376", "n": "Thermo Scientific™ AnaeroPack™-Anaero Anaerobic Gas Generator (10/PK)", "p": 6, "r": 2, "w": 1}, {"c": "R454392", "n": "Thermo Scientific™ MRS - Pseudomonas isolation agar", "p": 0, "r": 0, "w": 0}, {"c": "R65055", "n": "Thermo Scientific™ Oxoid™ Resazurin Anaerobic Indicator", "p": 0, "r": 0, "w": 0}, {"c": "S28433", "n": "Thermo Scientific™ Cimarec+™ Stirrer, Stirring Hotplate, Ambient to 540°C, Ceramic", "p": 0, "r": 0, "w": 0}, {"c": "R4609242", "n": "Thermo Scientific™ Culti-Loops™ Streptococcus pyogenes group A ATCC™ 12384™", "p": 0, "r": 0, "w": 0}, {"c": "R4607024", "n": "Thermo Scientific™ Culti-Loops™ Streptococcus pneumoniae ATCC™ 6305™", "p": 0, "r": 0, "w": 0}, {"c": "R065025", "n": "Thermo Scientific™ Remel™ Tryptic Soy Broth w/15% Glycerol", "p": 0, "r": 0, "w": 0}, {"c": "DD0001B", "n": "Thermo Scientific™ Optochin Disc", "p": 0, "r": 0, "w": 0}, {"c": "13-678-30", "n": "Fisherbrand™ Disposable Controlled-Drop Pasteur Pipets", "p": 0, "r": 0, "w": 0}, {"c": "R8309009", "n": "Thermo Scientific™ Oxichrome Reagent", "p": 0, "r": 0, "w": 0}, {"c": "22-363-605", "n": "Fisherbrand™ Disposable Inoculating Loops and Needles", "p": 0, "r": 0, "w": 0}, {"c": "R01840", "n": "Thermo Scientific™ Remel™ Salmonella Shigella Agar (SS Agar)", "p": 0, "r": 0, "w": 0}, {"c": "19-168-967A", "n": "Ansell MICROFLEX™ MidKnight™ Black MK-296 Nitrile Gloves", "p": 0, "r": 0, "w": 0}, {"c": "23-600-901", "n": "Copan Diagnostics ESwab™Patented Sample Collection and Delivery System", "p": 0, "r": 0, "w": 0}, {"c": "NC0782174", "n": "GA International Cryo-DTermo™ – DYMO-Compatible Cryogenic Labels", "p": 0, "r": 0, "w": 0}, {"c": "19-130-1597C", "n": "Fisherbrand™ Powder Free Nitrile Gloves", "p": 0, "r": 0, "w": 0}, {"c": "11-475-003", "n": "Cole-Parmer™ elements™ Ultra-thin Magnetic Stirrer", "p": 0, "r": 0, "w": 0}, {"c": "23-100-124", "n": "PDI™ Super Sani-Cloth™ Germicidal Disposable Wipes", "p": 0, "r": 0, "w": 0}, {"c": "3660NBXL", "n": "Valumax 3660NBXL Extra-Safe 3 Pocket SMS Lab Coat, Navy Blue, X-Large", "p": 0, "r": 0, "w": 0}, {"c": "66401165", "n": "DISH, PETRI, POLYSTYRENE, 60X15MM, 500/CS, FALCON 351007, FISHER 08757100B, THOMAS #3488N15", "p": 0, "r": 0, "w": 0}, {"c": "66401415", "n": "SLIDE, MICRO, PLAIN, .5 GR/BOX, 25 X 75 MM, 1MM THICK, #48300-025, DAIGGER#48300-025, THOMAS #6684H-34, VWR #48300-025", "p": 0, "r": 0, "w": 0}, {"c": "79300370", "n": "CLEANER, CLOROX, HEALTHCARE, GERMICIDAL CLEANER, SPRAY BOTTLE, 32 OZ. CLOROX# 29969-68970, NIH# 7930-00-N20-3086, LEONARD PAPER CO #68970", "p": 0, "r": 0, "w": 0}, {"c": "R8311005", "n": "Thermo Scientific™ RapID™ NF PLUS System", "p": 0, "r": 0, "w": 0}, {"c": "R8311006", "n": "Thermo Scientific™ RapID™ ONE System", "p": 0, "r": 0, "w": 0}, {"c": "R8325106", "n": "Thermo Scientific™ RapID™ 2 mL Inoculation Fluid", "p": 0, "r": 0, "w": 0}, {"c": "R8325102", "n": "Thermo Scientific™ RapID™ 1mL Inoculation Fluid", "p": 0, "r": 0, "w": 0}, {"c": "S42956", "n": "Bel-Art™ SP Scienceware™ Write-On™ Paper Label Tapes (Blue)", "p": 0, "r": 0, "w": 0}, {"c": "17-000-544", "n": "Medicom™ AssureMask™ Balance™ Earloop Face Masks", "p": 0, "r": 0, "w": 0}, {"c": "22-770-120", "n": "Apex Aseptic Extra-Safe™ Lab Coats, Medical Blue (large)", "p": 0, "r": 0, "w": 0}, {"c": "14-955-201", "n": "Fisherbrand™ Universal Pipet Pump", "p": 0, "r": 0, "w": 0}, {"c": "19-156-300", "n": "Fisherbrand™ Powder Free Black Nitrile Gloves (XS)", "p": 0, "r": 0, "w": 0}, {"c": "R01875", "n": "Thermo Scientific™ Remel™ Tergitol 7 Agar w/TTC", "p": 0, "r": 0, "w": 0}, {"c": "R07222", "n": "Thermo Scientific™ Tryptic Soy Broth (5ml)(100/case)", "p": 0, "r": 0, "w": 0}, {"c": "B4320099", "n": "BD BBL™ CultureSwab™ Transport Systems: Liquid Stuart, Single Swab", "p": 0, "r": 0, "w": 0}, {"c": "14-959-2A", "n": "Falcon™ Round-Bottom Polystyrene Test Tubes (5ml) (1000/cs)", "p": 0, "r": 0, "w": 0}, {"c": "R01040", "n": "Thermo Scientific™ Remel™ Anaerobic Blood Agar, Monoplate", "p": 0, "r": 0, "w": 0}, {"c": "10-010-049", "n": "Gibco™ PBS, pH 7.4 (EACH CASE HAS 10 BOTTLE)", "p": 0, "r": 0, "w": 0}, {"c": "R07160", "n": "Thermo Scientific™ Tetrathionate Broth (CASE OF 100)", "p": 1, "r": 0, "w": 1}, {"c": "R21227", "n": "Thermo Scientific™ Remel™ Kovacs Indole Reagent", "p": 0, "r": 0, "w": 0}, {"c": "R01400", "n": "Thermo Scientific™ Levine EMB Agar (10/PK)", "p": 0, "r": 0, "w": 0}, {"c": "93-420-6", "n": "PURELL™ Professional Surface Disinfecting Wipes (6/CASE)", "p": 0, "r": 0, "w": 0}, {"c": "03-411-615", "n": "Bel-Art™ Write-On™ Paper Label Tapes (Pack of 6) Yellow", "p": 0, "r": 0, "w": 0}, {"c": "11-865-110", "n": "Bel-Art™ Write-On™ Paper Label Tapes Assorted (park of 6)", "p": 0, "r": 0, "w": 0}, {"c": "13-678-11C", "n": "Fisherbrand™ Sterile Polystyrene Disposable Serological Pipets with Magnifier Stripe 2ML (CASE OF 500)", "p": 0, "r": 0, "w": 0}, {"c": "13-678-11B", "n": "Fisherbrand™ Sterile Polystyrene Disposable Serological Pipets with Magnifier Stripe 1 ML (CASE OF 1000)", "p": 0, "r": 0, "w": 0}, {"c": "14-907-20", "n": "Fisherbrand™ Bacteriology Culture Collection and Transport System (Single) 50/pk", "p": 0, "r": 0, "w": 0}, {"c": "15-230-204", "n": "Gibco™ Distilled Water (CASE OF 10)", "p": 0, "r": 0, "w": 0}, {"c": "15230162", "n": "Distilled Water 500ML EACH", "p": 0, "r": 0, "w": 0}, {"c": "R064720", "n": "Thermo Scientific™ Thioglycollate Medium w/Dextrose, Hemin, Vitamin K (100/CS)", "p": 0, "r": 0, "w": 0}, {"c": "IP-R6406", "n": "i5100 IP 1\" Core R6400 Series Halogen Free Printer Ribbon, 1.57\"", "p": 0, "r": 0, "w": 0}, {"c": "R114350", "n": "Thermo Scientific™ Remel™ Iodine for Tetrathionate", "p": 0, "r": 0, "w": 0}, {"c": "FB501500", "n": "Fisherbrand™ Reusable Glass Wide-Mouth Erlenmeyer Flasks (Pack of 6)", "p": 0, "r": 0, "w": 0}, {"c": "CT0223B", "n": "Thermo Scientific™ Oxoid™ Amoxycillin/Clavulanic Acid Antimicrobial Susceptibility discs", "p": 0, "r": 0, "w": 0}, {"c": "22-363-163", "n": "Fisherbrand™ Plastic Handled Cotton Swabs and Applicators (Case of 10 PK)", "p": 0, "r": 0, "w": 0}, {"c": "R21051", "n": "Thermo Scientific™ Coagulase Plasma (15mL) each", "p": 0, "r": 0, "w": 0}, {"c": "W20", "n": "Sabouraud Dextrose (SabDex) Agar, Emmons", "p": 0, "r": 0, "w": 0}, {"c": "9650-1", "n": "Zinc Sulfate, 1.180 Specific Gravity, for Concentration of Intestinal Parasites, Eggs, and Cysts, Ricca Chemical (each of 1) 4L", "p": 0, "r": 0, "w": 0}, {"c": "13-678-11D", "n": "Fisherbrand™ Sterile Polystyrene Disposable Serological Pipets with Magnifier Stripe 5ML (case of 200)", "p": 0, "r": 0, "w": 0}, {"c": "13-678-11E", "n": "Fisherbrand™ Sterile Polystyrene Disposable Serological Pipets with Magnifier Stripe 10ML (case of 200)", "p": 0, "r": 0, "w": 0}, {"c": "18-999-2748B", "n": "Ansell TouchNTuff™ 92-600 Disposable Chemical Resistant Nitrile Gloves (Pack of 100)", "p": 0, "r": 0, "w": 0}, {"c": "R01483", "n": "Thermo Scientific™ Remel™ HE Agar (Hektoen Enteric Agar) (case of 100)", "p": 1, "r": 0, "w": 1}, {"c": "B21261X", "n": "BD BBL™ Prepared Plated Media: Trypticase™ Soy Agar (TSA II™) with Sheep Blood (Case of 100)", "p": 0, "r": 0, "w": 0}, {"c": "R01763", "n": "Thermo Scientific™ Sabouraud Dextrose Agar (Emmons) (CASE OF 100)", "p": 1, "r": 0, "w": 1}, {"c": "B21734X", "n": "BD BBL™ Prepared Plated Media: CDC Anaerobe 5% Sheep Blood Agar", "p": 1, "r": 0, "w": 1}, {"c": "19-300-155", "n": "Associated Bag Company 3X5/2MIL CLEAR ZIP BAG CS/1000", "p": 0, "r": 0, "w": 0}];
+const BUILTIN_DATE = "WEEKLY ORDER V1.13 (2026-12-17)";
+
+// ---------- storage (kept on the phone so counts survive closing the browser) ----------
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v==null ? d : JSON.parse(v); }catch(e){ return (store._m||{})[k] ?? d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ (store._m=store._m||{})[k]=v; } }
+};
+let ITEMS = store.get('items', null) || BUILTIN_ITEMS;
+let counts = store.get('counts', []);         // [{c,n,q,t}]
+let barcodes = store.get('barcodes', {});      // code -> catalog
+let current = null;                            // {item, barcode}
+
+const $ = id => document.getElementById(id);
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2200); }
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  ['scan','list','weekly','more'].forEach(t=>$('tab-'+t).classList.toggle('hide', t!==b.dataset.tab));
+  if(b.dataset.tab==='list') renderList();
+  if(b.dataset.tab==='weekly') renderWeekly();
+  if(b.dataset.tab==='more') renderMore();
+});
+
+// ---------- matching ----------
+const alnum = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+// common OCR mix-ups: letters that look like digits
+const loose = s => alnum(s).replace(/O|Q|D/g,'0').replace(/[IL|]/g,'1').replace(/S/g,'5').replace(/B/g,'8').replace(/Z/g,'2').replace(/G/g,'6');
+const STOP = new Set(['THERMO','SCIENTIFIC','REMEL','FISHERBRAND','MEDIUM','CASE','THE','WITH','AND','FOR','EACH','PACK','OXOID','BBL','PREPARED','PLATED','MEDIA','DISPOSABLE','STERILE']);
+const words = s => String(s).toUpperCase().replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>=3 && !STOP.has(w));
+
+function findMatches(text){
+  const raw = String(text||'');
+  const A = alnum(raw), L = loose(raw);
+  const tokens = new Set(raw.toUpperCase().split(/[^A-Z0-9-]+/).map(alnum).filter(Boolean));
+  const textWords = new Set(words(raw));
+  const res = [];
+  for(const it of ITEMS){
+    const c = alnum(it.c);
+    if(!c) continue;
+    let score = 0, why = '';
+    if(c.length >= 5 && A.includes(c)){ score = 100 + c.length; why = 'catalog # found'; }
+    else if(c.length < 5 && tokens.has(c)){ score = 90; why = 'catalog # found'; }
+    else if(c.length >= 6 && L.includes(loose(c))){ score = 80 + c.length; why = 'catalog # (close read)'; }
+    else {
+      const iw = words(it.n);
+      if(iw.length){
+        const hit = iw.filter(w=>textWords.has(w)).length;
+        if(hit>0){ score = Math.round(60*hit/iw.length) + hit; why = hit+' name word'+(hit>1?'s':'')+' matched'; }
+      }
+    }
+    if(score>0) res.push({it,score,why});
+  }
+  res.sort((a,b)=>b.score-a.score);
+  // drop catalog numbers that are only a piece of a longer one that also matched
+  return res.filter((r,i)=>!(r.score>=100 && res.some((o,j)=>j!==i && o.score>=100 && alnum(o.it.c)!==alnum(r.it.c) && alnum(o.it.c).includes(alnum(r.it.c))))).slice(0,5);
+}
+
+function searchItems(q){
+  q = String(q||'').trim(); if(q.length<2) return [];
+  const qa = alnum(q), qw = q.toUpperCase().split(/\s+/).filter(Boolean);
+  return ITEMS.filter(it => (qa.length>=2 && alnum(it.c).includes(qa)) || qw.every(w=>it.n.toUpperCase().includes(w))).slice(0,8);
+}
+
+// ---------- barcode ----------
+function normBarcode(t){
+  t = String(t).replace(/[\x1d\x1e\x04]/g,'').trim();
+  const m = t.match(/^\(?01\)?(\d{14})/);     // GS1: keep the product GTIN, ignore lot/expiry
+  return m ? 'GTIN'+m[1] : t;
+}
+async function readBarcode(img){
+  try{
+    if('BarcodeDetector' in window){
+      const d = new BarcodeDetector();
+      const r = await d.detect(img);
+      if(r.length) return r[0].rawValue;
+    }
+  }catch(e){}
+  try{
+    await loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js', ()=>window.ZXing);
+    const hints = new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    const reader = new ZXing.BrowserMultiFormatReader(hints);
+    const r = await reader.decodeFromImageElement(img);
+    return r && r.getText();
+  }catch(e){ return null; }
+}
+
+// ---------- OCR ----------
+function loadScript(src, ready){
+  if(ready && ready()) return Promise.resolve();
+  return new Promise((ok,bad)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>bad(new Error('Could not load '+src)); document.head.appendChild(s); });
+}
+let worker = null;
+async function getWorker(){
+  if(worker) return worker;
+  await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', ()=>window.Tesseract);
+  worker = await Tesseract.createWorker('eng', 1, { logger: m => { if(m.status==='recognizing text') setStatus('Reading text… '+Math.round(m.progress*100)+'%'); else if(m.status) setStatus(m.status+'…'); } });
+  return worker;
+}
+function prepImage(img){
+  // shrink big phone photos and convert to high-contrast grayscale for better OCR
+  const max = 1800, s = Math.min(1, max/Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth*s); c.height = Math.round(img.naturalHeight*s);
+  const g = c.getContext('2d'); g.drawImage(img,0,0,c.width,c.height);
+  const d = g.getImageData(0,0,c.width,c.height), p = d.data;
+  for(let i=0;i<p.length;i+=4){ let y = 0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]; y = (y-128)*1.4+128; y = y<0?0:y>255?255:y; p[i]=p[i+1]=p[i+2]=y; }
+  g.putImageData(d,0,0); return c;
+}
+function setStatus(m){ $('status').textContent = m; }
+
+$('cam').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  e.target.value = '';
+  const img = $('preview'); img.src = URL.createObjectURL(f); img.style.display='block';
+  await new Promise(r=>{ if(img.complete && img.naturalWidth) r(); else img.onload=r; });
+  $('resultCard').classList.add('hide'); $('qtyCard').classList.add('hide');
+  setStatus('Looking for a barcode…');
+  let bc = await readBarcode(img), matches = [], text = '';
+  if(bc){
+    const key = normBarcode(bc);
+    if(barcodes[key]){ const it = ITEMS.find(x=>alnum(x.c)===alnum(barcodes[key])); if(it) matches=[{it,score:200,why:'known barcode'}]; }
+    if(!matches.length) matches = findMatches(bc).filter(m=>m.score>=80);
+    text = 'Barcode: '+bc+'\n\n';
+  }
+  if(!matches.length || matches[0].score<100){
+    try{
+      setStatus('Loading reader (first time takes a minute)…');
+      const w = await getWorker();
+      const r = await w.recognize(prepImage(img));
+      text += r.data.text;
+      const m2 = findMatches(r.data.text);
+      matches = mergeMatches(matches, m2);
+    }catch(err){
+      setStatus('Could not read text: '+err.message+'. Check the internet connection the first time, or type the item below.');
+    }
+  }
+  $('ocrText').textContent = text || '(nothing read)';
+  current = { barcode: bc ? normBarcode(bc) : null, item: null };
+  showCandidates(matches);
+};
+function mergeMatches(a,b){ const seen=new Set(), out=[]; for(const m of [...a,...b].sort((x,y)=>y.score-x.score)){ if(!seen.has(m.it.c)){ seen.add(m.it.c); out.push(m); } } return out.slice(0,5); }
+
+function showCandidates(matches){
+  const box = $('cands'); box.innerHTML='';
+  $('resultCard').classList.remove('hide');
+  if(!matches.length){ setStatus('No match found. Try a closer photo of the catalog number, or search below.'); box.innerHTML='<div class="mute" style="margin-top:8px">No match.</div>'; $('resultCard').querySelector('details').open = true; return; }
+  setStatus(matches[0].score>=100 ? 'Found it. Check the item, then enter the count.' : 'Best guess below. Please check it.');
+  matches.forEach((m,i)=>{
+    const d = document.createElement('label'); d.className='cand'+(i===0?' sel':'');
+    d.innerHTML = `<input type="radio" name="cand" ${i===0?'checked':''}><div><div><span class="cat">${esc(m.it.c)}</span><span class="tag">${esc(m.why)}</span></div><div>${esc(m.it.n)}</div></div>`;
+    d.querySelector('input').onchange = ()=>{ box.querySelectorAll('.cand').forEach(x=>x.classList.remove('sel')); d.classList.add('sel'); pick(m.it); };
+    box.appendChild(d);
+  });
+  pick(matches[0].it);
+}
+
+function pick(it){
+  current = current || {barcode:null};
+  current.item = it;
+  $('qtyCard').classList.remove('hide');
+  $('selItem').textContent = it.n;
+  const prev = counts.find(x=>x.c===it.c);
+  $('selInfo').innerHTML = `<span class="cat">${esc(it.c)}</span> · Par ${it.p||0}, reorder at ${it.r||0}` + (prev?` · <b>already counted: ${prev.q}</b>`:'');
+  $('qty').value = prev ? prev.q : '';
+  setTimeout(()=>$('qty').focus(), 50);
+}
+function renderSearch(inputId, outId){
+  const out = $(outId); out.innerHTML='';
+  searchItems($(inputId).value).forEach(it=>{
+    const d=document.createElement('div'); d.className='cand'; d.style.cursor='pointer';
+    d.innerHTML=`<div><span class="cat">${esc(it.c)}</span><div>${esc(it.n)}</div></div>`;
+    d.onclick=()=>{ if(inputId==='search1') current={barcode:null}; pick(it); $('qtyCard').scrollIntoView({behavior:'smooth'}); };
+    out.appendChild(d);
+  });
+}
+$('search1').oninput = ()=>renderSearch('search1','search1res');
+$('search2').oninput = ()=>renderSearch('search2','search2res');
+$('minus').onclick = ()=>{ $('qty').value = Math.max(0,(parseInt($('qty').value)||0)-1); };
+$('plus').onclick  = ()=>{ $('qty').value = (parseInt($('qty').value)||0)+1; };
+$('cancelBtn').onclick = resetScan;
+function resetScan(){ current=null; ['resultCard','qtyCard'].forEach(i=>$(i).classList.add('hide')); $('preview').style.display='none'; $('search1').value=''; $('search1res').innerHTML=''; $('search2').value=''; $('search2res').innerHTML=''; setStatus('Ready for the next item.'); }
+
+$('saveBtn').onclick = ()=>{
+  if(!current || !current.item){ toast('Pick an item first'); return; }
+  const q = $('qty').value.trim();
+  if(q==='' || isNaN(q) || +q<0){ toast('Enter a count'); $('qty').focus(); return; }
+  const it = current.item, rec = {c:it.c, n:it.n, q:+q, t:new Date().toISOString()};
+  const i = counts.findIndex(x=>x.c===it.c);
+  if(i>=0) counts[i]=rec; else counts.push(rec);
+  store.set('counts', counts);
+  if(current.barcode){ barcodes[current.barcode]=it.c; store.set('barcodes', barcodes); }
+  const low = (it.p>0 && +q<=it.r) ? ' — at/below reorder point' : '';
+  toast('Saved: '+it.c+' = '+q+low);
+  updateBadge(); resetScan();
+};
+
+// ---------- list / export ----------
+function updateBadge(){ $('nCount').textContent='('+counts.length+')'; }
+function renderList(){
+  const tb = $('tbl').querySelector('tbody'); tb.innerHTML='';
+  $('emptyMsg').classList.toggle('hide', counts.length>0);
+  $('listSub').textContent = counts.length+' item'+(counts.length===1?'':'s');
+  [...counts].reverse().forEach(r=>{
+    const it = ITEMS.find(x=>x.c===r.c) || {};
+    const low = it.p>0 && r.q<=it.r;
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><span class="cat">${esc(r.c)}</span>${low?'<span class="tag ord">reorder</span>':''}<div class="mute">${esc(r.n)}</div></td><td class="q">${r.q}</td><td><button class="btn" style="padding:6px 10px">Edit</button></td>`;
+    tr.querySelector('button').onclick=()=>{ document.querySelector('nav button[data-tab=scan]').click(); current={barcode:null}; pick(it.c?it:{c:r.c,n:r.n,p:0,r:0}); };
+    tb.appendChild(tr);
+  });
+}
+function csvCell(v){ v=String(v??''); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+$('exportBtn').onclick = async ()=>{
+  if(!counts.length){ toast('Nothing to send yet'); return; }
+  const who = store.get('who','');
+  const lines = ['Catalog Number,Item Name,Count,Counted At,Counted By', ...counts.map(r=>[r.c,r.n,r.q,new Date(r.t).toLocaleString(),who].map(csvCell).join(','))];
+  const d = new Date(), stamp = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const name = 'phone_counts_'+stamp+'.csv';
+  const blob = new Blob(['\ufeff'+lines.join('\r\n')], {type:'text/csv'});
+  const file = new File([blob], name, {type:'text/csv'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title:name}); return; }catch(e){ if(e.name==='AbortError') return; }
+  }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+};
+$('clearBtn').onclick = ()=>{ if(counts.length && confirm('Clear all '+counts.length+' saved counts from this phone? Only do this after importing into Excel.')){ counts=[]; store.set('counts',counts); renderList(); updateBadge(); } };
+
+// ---------- weekly checklist ----------
+function renderWeekly(){
+  const wk = ITEMS.filter(x=>x.w), tb=$('wtbl').querySelector('tbody'); tb.innerHTML='';
+  const done = wk.filter(x=>counts.some(c=>c.c===x.c)).length;
+  $('weeklySub').textContent = done+' of '+wk.length+' counted';
+  wk.forEach(it=>{
+    const r = counts.find(c=>c.c===it.c), tr=document.createElement('tr');
+    tr.innerHTML=`<td><span class="cat">${esc(it.c)}</span>${r?'<span class="tag ok">'+r.q+'</span>':''}<div class="mute">${esc(it.n)}</div></td>`;
+    tr.style.cursor='pointer'; tr.onclick=()=>{ document.querySelector('nav button[data-tab=scan]').click(); current={barcode:null}; pick(it); };
+    tb.appendChild(tr);
+  });
+}
+
+// ---------- more ----------
+function renderMore(){
+  $('itemSrc').textContent = ITEMS.length+' items · '+(store.get('items',null) ? 'loaded from CSV on '+store.get('itemsDate','') : 'built-in list from '+BUILTIN_DATE);
+  $('bcCount').textContent = Object.keys(barcodes).length+' barcode(s) remembered';
+  $('who').value = store.get('who','');
+}
+$('who').oninput = e=>store.set('who', e.target.value.trim());
+$('clearBc').onclick = ()=>{ if(confirm('Forget all learned barcodes?')){ barcodes={}; store.set('barcodes',barcodes); renderMore(); } };
+$('resetItems').onclick = ()=>{ store.set('items',null); ITEMS=BUILTIN_ITEMS; renderMore(); toast('Using built-in list'); };
+function parseCSV(t){
+  const rows=[]; let row=[], v='', q=false;
+  for(let i=0;i<t.length;i++){ const ch=t[i];
+    if(q){ if(ch==='"'){ if(t[i+1]==='"'){v+='"';i++;} else q=false; } else v+=ch; }
+    else if(ch==='"') q=true; else if(ch===','){ row.push(v); v=''; }
+    else if(ch==='\n'||ch==='\r'){ if(ch==='\r'&&t[i+1]==='\n') i++; row.push(v); rows.push(row); row=[]; v=''; }
+    else v+=ch; }
+  if(v!==''||row.length){ row.push(v); rows.push(row); }
+  return rows;
+}
+$('itemFile').onchange = async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rows = parseCSV((await f.text()).replace(/^\ufeff/,''));
+  const h = rows.shift().map(x=>x.trim().toLowerCase());
+  const ix = k=>h.findIndex(x=>x.includes(k));
+  const ic=ix('catalog'), iname=ix('item'), ip=ix('par'), ir=ix('reorder'), iw=ix('weekly');
+  if(ic<0||iname<0){ toast('CSV needs Catalog Number and Item Name columns'); return; }
+  const seen=new Set(), list=[];
+  rows.forEach(r=>{ const c=(r[ic]||'').trim(); if(!c||seen.has(c)) return; seen.add(c);
+    list.push({c, n:(r[iname]||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim(), p:+(r[ip]||0)||0, r:+(r[ir]||0)||0, w:/^y/i.test((r[iw]||'').trim())?1:0}); });
+  ITEMS=list; store.set('items',list); store.set('itemsDate', new Date().toLocaleDateString());
+  renderMore(); toast('Loaded '+list.length+' items'); e.target.value='';
+};
+
+updateBadge();
+$('hdrSub').textContent = ITEMS.length+' items · counts saved on this phone';
+</script>
+</body>
+</html>
